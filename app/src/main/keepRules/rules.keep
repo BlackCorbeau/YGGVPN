@@ -1,0 +1,25 @@
+# Add project specific R8 rules here.
+# AGP will combine all keep rule files in src/main/keepRules to pass to R8
+#
+# For more details, see
+#   https://d.android.com/r/tools/r8/keep-rules
+
+# If your project uses WebView with JS, uncomment the following
+# and specify the fully qualified class name to the JavaScript interface
+# class:
+#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
+#   public *;
+#}
+
+# --- Mihomo JNI bridge -------------------------------------------------
+# libmihomo-jni.so resolves these classes/methods with FindClass/GetMethodID
+# from native code, so R8 must not rename or remove them.
+-keep class io.github.oviron.libmihomo.** { *; }
+-keepclassmembers class io.github.oviron.libmihomo.** { *; }
+
+# --- Yggstack gomobile bindings ---------------------------------------
+# The Go runtime looks up go.Seq, generated mobile classes and callback
+# proxies by exact name at runtime.
+-keep class go.** { *; }
+-keep class link.yggdrasil.yggstack.mobile.** { *; }
+-keepclassmembers class link.yggdrasil.yggstack.mobile.** { *; }
