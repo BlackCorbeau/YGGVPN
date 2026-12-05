@@ -26,9 +26,11 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
 
-      - name: Install Android platform
-        run: sdkmanager "platforms;android-37"
+      - name: Install Android SDK components
+        run: sdkmanager --install "platforms;android-37"
 
       - name: Run unit tests
         run: ./gradlew testDebugUnitTest
