@@ -10,6 +10,12 @@ enum class AppMode {
 }
 
 @Serializable
+enum class RoutingMode {
+    RULE,
+    GLOBAL,
+}
+
+@Serializable
 enum class ComponentState {
     STOPPED,
     STARTING,
@@ -201,6 +207,7 @@ data class RuntimeSnapshot(
     val uptimeRefreshedAt: Long = 0L,
     val yggPeersUp: Int = 0,
     val yggPeersTotal: Int = 0,
+    val yggPeerLatencyMs: Int = -1,
 )
 
 @Serializable
@@ -239,6 +246,7 @@ enum class CheckState {
 @Serializable
 data class AppSettings(
     val mode: AppMode = AppMode.CLASH,
+    val routingMode: RoutingMode = RoutingMode.RULE,
     val selectedProfileId: String = "",
     val selectedEndpointId: String = "",
     val notificationsEnabled: Boolean = true,

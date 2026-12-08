@@ -91,6 +91,10 @@ fun YggdrasilScreen(viewModel: AppViewModel, state: AppState, busy: Boolean) {
             ) {
                 ComponentStatusRow("Yggstack", runtime.yggState)
                 ComponentStatusRow("Mihomo", runtime.mihomoState)
+                if (runtime.yggState == ComponentState.RUNNING) {
+                    val ping = if (runtime.yggPeerLatencyMs > 0) "${runtime.yggPeerLatencyMs} мс" else "—"
+                    KeyValueRow("Пинг (лучший пир)", ping)
+                }
                 if (runtime.yggError.isNotBlank()) {
                     InfoBanner(runtime.yggError, isError = true)
                 }

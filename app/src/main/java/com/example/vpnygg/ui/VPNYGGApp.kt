@@ -37,6 +37,7 @@ import com.example.vpnygg.ui.screens.DiagnosticsScreen
 import com.example.vpnygg.ui.screens.ModeScreen
 import com.example.vpnygg.ui.screens.ProfileDetailScreen
 import com.example.vpnygg.ui.screens.ProfilesScreen
+import com.example.vpnygg.ui.screens.ProxiesScreen
 import com.example.vpnygg.ui.screens.RoutesScreen
 import com.example.vpnygg.ui.screens.SettingsScreen
 import com.example.vpnygg.ui.screens.YggdrasilScreen
@@ -59,7 +60,7 @@ fun VPNYGGApp(viewModel: AppViewModel = viewModel()) {
     val snackbarHostState = remember { SnackbarHostState() }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
-    val isSecondary = currentRoute in setOf(Routes.PROFILES, Routes.ROUTES, Routes.DIAGNOSTICS, Routes.YGG_PEERS) ||
+    val isSecondary = currentRoute in setOf(Routes.PROFILES, Routes.ROUTES, Routes.DIAGNOSTICS, Routes.YGG_PEERS, Routes.PROXIES) ||
         currentRoute?.startsWith("profile/") == true
 
     LaunchedEffect(viewModel) {
@@ -129,6 +130,9 @@ fun VPNYGGApp(viewModel: AppViewModel = viewModel()) {
             composable(Routes.ROUTES) {
                 RoutesScreen(viewModel = viewModel, state = state)
             }
+            composable(Routes.PROXIES) {
+                ProxiesScreen(viewModel = viewModel)
+            }
             composable(Routes.DIAGNOSTICS) {
                 DiagnosticsScreen(viewModel = viewModel, state = state, busy = busy)
             }
@@ -158,6 +162,7 @@ private fun screenTitle(route: String?): String = when {
     route == Routes.PROFILES -> "Подписки Clash"
     route == Routes.YGG_PEERS -> "Yggdrasil: пиры и ключ"
     route == Routes.ROUTES -> "Маршруты"
+    route == Routes.PROXIES -> "Прокси"
     route == Routes.DIAGNOSTICS -> "Диагностика"
     else -> "VPNYGG"
 }

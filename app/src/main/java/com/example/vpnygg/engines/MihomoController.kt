@@ -75,11 +75,11 @@ class MihomoController(private val context: Context) {
      * Writes the generated runtime configuration into protected app storage.
      * The original subscription text is never modified or uploaded.
      */
-    fun writeRuntime(yaml: String): File {
+    fun writeRuntime(yaml: String, routingMode: String? = null): File {
         // Fail before touching the previous working runtime file if the new
         // one cannot be parsed. This keeps the last known-good config intact.
         SubscriptionParser.loadYaml(yaml)
-        val sanitized = sanitize(yaml)
+        val sanitized = sanitize(yaml, routingMode)
         SubscriptionParser.loadYaml(sanitized)
         val temp = File(runtimeDir, "config.yaml.tmp")
         temp.writeText(sanitized)
@@ -101,12 +101,15 @@ class MihomoController(private val context: Context) {
      * Android VpnService owns the VPN interface; the app only needs mihomo's
      * outbound proxy engine and TUN packet processing.
      */
-    private fun sanitize(yaml: String): String {
+    private fun sanitize(yaml: String, routingMode: String? = null): String {
         val root = SubscriptionParser.loadYaml(yaml).toMutableMap()
         val tun = (root["tun"] as? Map<*, *>)?.toMutableMap() ?: mutableMapOf()
         tun["enable"] = false
         root["tun"] = tun
         root["allow-lan"] = false
+        if (!routingMode.isNullOrBlank()) {
+            root["mode"] = routingMode
+        }
         // Inbound proxy listeners are unnecessary for a full-tunnel VPN. Force
         // them to an explicit 0 instead of deleting the keys: mihomo would
         // otherwise re-enable its default listeners (7890/7891) after parsing.
@@ -254,6 +257,58 @@ class MihomoController(private val context: Context) {
         val raw = invokeAction(buildAction("changeProxy", JsonPrimitive(data)))
         val envelope = parseEnvelope(raw)
         if (envelope.code != 0) error(envelope.errorMessage.ifBlank { "Не удалось переключить прокси" })
+    }
+
+    suspend fun queryAllProxies(): Result<List<CoreProxy>> = runCatching {
+        require(isReady()) { "Mihomo не запущен" }
+        val raw = invokeAction(buildAction("getProxies"))
+        val envelope = parseEnvelope(raw)
+        if (envelope.code != 0) error(envelope.errorMessage.ifBlank { "Не удалось получить прокси" })
+        val payload = envelope.dataAsObject()
+        val proxies = payload["proxies"]?.jsonObject ?: error("Ответ Mihomo не содержит proxies")
+        val entries = proxies.mapValues { (_, value) -> runCatching { value.jsonObject }.getOrNull() }
+
+        fun isGroup(obj: JsonObject): Boolean = isSelectorGroup(obj)
+        fun isMeta(name: String): Boolean = isMetaProxy(name)
+
+        // Build group membership so we can annotate leaf proxies with their group.
+        val leafGroup = linkedMapOf<String, String>() // leafName -> first group name
+        entries.forEach { (name, obj) ->
+            if (obj == null) return@forEach
+            if (isGroup(obj)) {
+                val all = (obj["all"] as? JsonArray)?.mapNotNull {
+                    (it as? JsonPrimitive)?.contentOrNull
+                }.orEmpty()
+                all.forEach { child ->
+                    if (!leafGroup.containsKey(child)) leafGroup[child] = name
+                }
+            }
+        }
+
+        // Prefer leaf proxies (non-group, non-meta). Keep stable order: groups' all lists first, then rest.
+        val ordered = linkedSetOf<String>()
+        entries.forEach { (name, obj) ->
+            if (obj == null) return@forEach
+            if (isGroup(obj)) {
+                val all = (obj["all"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
+                all.forEach { ordered.add(it) }
+            }
+        }
+        entries.keys.forEach { ordered.add(it) }
+
+        ordered.mapNotNull { name ->
+            val obj = entries[name] ?: return@mapNotNull null
+            if (isGroup(obj)) return@mapNotNull null
+            if (isMeta(name)) return@mapNotNull null
+            val type = obj["type"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            CoreProxy(
+                name = name,
+                type = type,
+                now = "",
+                delayMs = extractDelay(obj) ?: -1,
+                group = leafGroup[name].orEmpty(),
+            )
+        }
     }
 
     private data class Envelope(

@@ -11,6 +11,7 @@ object Routes {
     const val YGG_PEERS = "ygg_peers"
     const val ROUTES = "routes"
     const val DIAGNOSTICS = "diagnostics"
+    const val PROXIES = "proxies"
     const val PROFILE_DETAIL = "profile/{profileId}"
 
     fun profileDetail(profileId: String): String = "profile/$profileId"

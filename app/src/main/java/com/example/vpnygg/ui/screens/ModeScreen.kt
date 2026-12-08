@@ -26,9 +26,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -61,6 +61,7 @@ import com.example.vpnygg.data.AppMode
 import com.example.vpnygg.data.AppState
 import com.example.vpnygg.data.ComponentState
 import com.example.vpnygg.data.ProxyStatus
+import com.example.vpnygg.data.RoutingMode
 import com.example.vpnygg.ui.AppViewModel
 import com.example.vpnygg.ui.Routes
 import com.example.vpnygg.ui.components.InfoBanner
@@ -197,14 +198,36 @@ fun ModeScreen(
 
         if (mode != AppMode.YGGDRASIL) {
             item {
+                SectionCard(title = "Режим маршрутизации") {
+                    Text(
+                        "Определяет, как Clash обрабатывает трафик",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = state.settings.routingMode == RoutingMode.RULE,
+                            onClick = { viewModel.setRoutingMode(RoutingMode.RULE) },
+                            label = { Text("По правилам") },
+                        )
+                        FilterChip(
+                            selected = state.settings.routingMode == RoutingMode.GLOBAL,
+                            onClick = { viewModel.setRoutingMode(RoutingMode.GLOBAL) },
+                            label = { Text("Общий") },
+                        )
+                    }
+                    val hint = when (state.settings.routingMode) {
+                        RoutingMode.RULE -> "Трафик идёт по правилам подписки/конфига."
+                        RoutingMode.GLOBAL -> "Весь трафик идёт через прокси (глобальный режим)."
+                    }
+                    Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            item {
                 SectionCard(
                     title = "Прокси",
-                    subtitle = if (profile != null) "Профиль: ${profile.name}" else "Текущий узел и задержка",
-                    trailing = {
-                        IconButton(onClick = { viewModel.refreshStatus() }, enabled = !busy) {
-                            Icon(Icons.Filled.Speed, contentDescription = "Проверить задержку")
-                        }
-                    },
+                    subtitle = if (profile != null) "Профиль: ${profile.name} · нажмите для списка" else "Текущий узел и задержка · нажмите для списка",
+                    onClick = { onNavigate(Routes.PROXIES) },
                 ) {
                     if (profile == null) {
                         Text("Подписка не выбрана", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -260,6 +283,8 @@ fun ModeScreen(
                     if (isThisMode && runtime.yggState == ComponentState.RUNNING) {
                         val total = if (runtime.yggPeersTotal > 0) runtime.yggPeersTotal else enabledPeers
                         KeyValueRow("Пиры (подключено)", "${runtime.yggPeersUp} / $total")
+                        val pingText = if (runtime.yggPeerLatencyMs > 0) "${runtime.yggPeerLatencyMs} мс" else "—"
+                        KeyValueRow("Пинг (лучший пир)", pingText)
                     }
                     KeyValueRow("SOCKS5", if (state.yggConfig.socksEnabled) "127.0.0.1:${state.yggConfig.socksPort}" else "выключен", mono = true)
                     if (enabledPeers == 0) {

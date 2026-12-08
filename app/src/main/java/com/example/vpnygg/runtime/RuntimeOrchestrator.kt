@@ -13,6 +13,7 @@ import com.example.vpnygg.data.LogComponent
 import com.example.vpnygg.data.LogLevel
 import com.example.vpnygg.data.MappingStatus
 import com.example.vpnygg.data.ProxyBinding
+import com.example.vpnygg.data.RoutingMode
 import com.example.vpnygg.data.RuntimeSnapshot
 import com.example.vpnygg.data.SecretCipher
 import com.example.vpnygg.data.Transport
@@ -225,7 +226,12 @@ class RuntimeOrchestrator(
             updateRuntime { it.copy(mode = AppMode.CLASH, mihomoState = ComponentState.ERROR, mihomoError = message) }
             return Result.failure(IllegalStateException(message))
         }
-        repository.log(LogComponent.APP, LogLevel.INFO, "Запуск режима Clash Meta")
+        val routingMode = repository.current().settings.routingMode
+        repository.log(
+            LogComponent.APP,
+            LogLevel.INFO,
+            "Запуск режима Clash Meta (${if (routingMode == RoutingMode.GLOBAL) "общий" else "по правилам"})",
+        )
         updateRuntime {
             it.copy(
                 mode = AppMode.CLASH,
@@ -236,7 +242,12 @@ class RuntimeOrchestrator(
                 activeForwardPorts = emptyMap(),
             )
         }
-        val file = runCatching { mihomo.writeRuntime(profile.originalConfig) }.getOrElse { e ->
+        val file = runCatching {
+            mihomo.writeRuntime(
+                profile.originalConfig,
+                routingMode = if (routingMode == RoutingMode.GLOBAL) "global" else "rule",
+            )
+        }.getOrElse { e ->
             val message = "Не удалось подготовить конфигурацию Mihomo: ${e.message}"
             updateRuntime { it.copy(mihomoState = ComponentState.ERROR, mihomoError = message) }
             repository.log(LogComponent.MIHOMO, LogLevel.ERROR, message)
@@ -420,7 +431,11 @@ class RuntimeOrchestrator(
                     },
                 )
             }
-            val file = mihomo.writeRuntime(result.yaml)
+            val routingMode = updatedState.settings.routingMode
+            val file = mihomo.writeRuntime(
+                result.yaml,
+                routingMode = if (routingMode == RoutingMode.GLOBAL) "global" else "rule",
+            )
             updateRuntime {
                 it.copy(
                     runtimeConfigPath = file.absolutePath,
