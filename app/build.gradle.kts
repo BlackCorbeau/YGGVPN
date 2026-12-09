@@ -1,7 +1,39 @@
+import org.gradle.api.publish.maven.MavenPublication
+import org.gradle.api.tasks.Sync
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+    id("maven-publish")
+}
+
+// Release signing is enabled only when the CI (or local environment) provides
+// all required values. Pull requests from forks can still build an unsigned
+// APK because GitHub does not expose repository secrets to those workflows.
+val releaseKeystorePath = providers.environmentVariable("ANDROID_KEYSTORE_PATH").orNull
+val releaseKeystorePassword = providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD").orNull
+val releaseKeyAlias = providers.environmentVariable("ANDROID_KEY_ALIAS").orNull
+val releaseKeyPassword = providers.environmentVariable("ANDROID_KEY_PASSWORD").orNull
+
+val hasReleaseSigning = listOf(
+    releaseKeystorePath,
+    releaseKeystorePassword,
+    releaseKeyAlias,
+    releaseKeyPassword,
+).all { !it.isNullOrBlank() }
+
+// Give every CI build a higher Android versionCode so users can install
+// subsequent APKs as updates. Local builds keep the versionCode below.
+val ciRunNumber = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull
+val ciRunAttempt = providers.environmentVariable("GITHUB_RUN_ATTEMPT").orElse("1").get()
+val ciVersionCode = ciRunNumber?.toLongOrNull()?.let { runNumber ->
+    val attempt = ciRunAttempt.toLongOrNull() ?: 1L
+    val value = runNumber * 1000L + attempt
+    require(value in 1L..2_100_000_000L) {
+        "Generated Android versionCode $value is outside the supported range."
+    }
+    value.toInt()
 }
 
 android {
@@ -12,7 +44,7 @@ android {
         applicationId = "com.example.vpnygg"
         minSdk = 24
         targetSdk = 36
-        versionCode = 1
+        versionCode = ciVersionCode ?: 1
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -25,8 +57,23 @@ android {
         }
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(checkNotNull(releaseKeystorePath))
+                storePassword = checkNotNull(releaseKeystorePassword)
+                keyAlias = checkNotNull(releaseKeyAlias)
+                keyPassword = checkNotNull(releaseKeyPassword)
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+
             optimization {
                 enable = true
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
@@ -93,4 +140,67 @@ dependencies {
     androidTestImplementation(libs.androidx.junit)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
+}
+
+// Publish the APK as a Maven artifact in GitHub Packages.
+// Gradle's Maven repository format is used because GitHub Packages does not
+// provide a generic file-storage registry for arbitrary binaries.
+val releaseApkDirectory = layout.buildDirectory.dir("outputs/apk/release")
+val publishApkFile = layout.buildDirectory.file("publish/vpnygg.apk")
+
+val prepareReleaseApkForPublishing = tasks.register<Sync>("prepareReleaseApkForPublishing") {
+    dependsOn("assembleRelease")
+
+    from(releaseApkDirectory) {
+        include("*.apk")
+        rename { "vpnygg.apk" }
+    }
+    into(layout.buildDirectory.dir("publish"))
+
+    doFirst {
+        val apkFiles = fileTree(releaseApkDirectory.get().asFile) {
+            include("*.apk")
+        }.files
+
+        check(apkFiles.size == 1) {
+            "Expected exactly one release APK in ${releaseApkDirectory.get().asFile}, " +
+                "found ${apkFiles.size}."
+        }
+    }
+}
+
+val packageRunNumber = ciRunNumber ?: "local"
+val packageVersion = "${android.defaultConfig.versionName ?: "1.0"}-ci.$packageRunNumber.$ciRunAttempt"
+
+publishing {
+    publications {
+        create<MavenPublication>("releaseApk") {
+            groupId = "io.github.blackcorbeau"
+            artifactId = "vpnygg"
+            version = packageVersion
+
+            artifact(publishApkFile) {
+                extension = "apk"
+                builtBy(prepareReleaseApkForPublishing)
+            }
+
+            pom {
+                name.set("VPNYGG Android APK")
+                description.set("VPNYGG Android application")
+                url.set("https://github.com/BlackCorbeau/YGGVPN")
+            }
+        }
+    }
+
+    repositories {
+        maven {
+            name = "GitHubPackages"
+            url = uri("https://maven.pkg.github.com/BlackCorbeau/YGGVPN")
+
+            credentials {
+                username = providers.environmentVariable("GITHUB_ACTOR").orElse("").get()
+                password = providers.environmentVariable("GITHUB_TOKEN").orElse("").get()
+            }
+        }
+    }
 }

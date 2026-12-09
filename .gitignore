@@ -22,3 +22,9 @@ local.properties
 # Build outputs
 **/build/
 /captures
+
+# Android release signing material (never commit these files)
+*.jks
+*.keystore
+*.jks.base64
+keystore.properties
