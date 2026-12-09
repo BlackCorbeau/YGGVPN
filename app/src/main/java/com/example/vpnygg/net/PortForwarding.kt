@@ -25,12 +25,18 @@ fun interface Dialer {
     fun connect(host: String, port: Int, timeoutMs: Int): Socket
 }
 
+private const val RELAY_IDLE_TIMEOUT_MS = 300_000
+private const val SOCKS_CONNECT_RETRIES = 2
+private const val SOCKS_CONNECT_RETRY_DELAY_MS = 350L
+
 /** Plain OS socket. Used for non-Yggdrasil manual forwards and tests. */
 class DirectDialer : Dialer {
     override fun connect(host: String, port: Int, timeoutMs: Int): Socket {
         val socket = Socket()
         socket.tcpNoDelay = true
+        socket.keepAlive = true
         socket.connect(InetSocketAddress(host, port), timeoutMs)
+        socket.soTimeout = RELAY_IDLE_TIMEOUT_MS
         return socket
     }
 }
@@ -47,8 +53,30 @@ class Socks5Dialer(
     private val password: String = "",
 ) : Dialer {
     override fun connect(host: String, port: Int, timeoutMs: Int): Socket {
+        var lastError: IOException? = null
+        repeat(SOCKS_CONNECT_RETRIES) { attempt ->
+            try {
+                return connectOnce(host, port, timeoutMs)
+            } catch (e: IOException) {
+                lastError = e
+                // Retry only transient local/proxy-connect failures; do not retry
+                // deterministic SOCKS protocol/auth errors.
+                if (!isRetryableConnectError(e) || attempt == SOCKS_CONNECT_RETRIES - 1) throw e
+                try {
+                    Thread.sleep(SOCKS_CONNECT_RETRY_DELAY_MS)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw e
+                }
+            }
+        }
+        throw lastError ?: IOException("SOCKS5: не удалось подключиться")
+    }
+
+    private fun connectOnce(host: String, port: Int, timeoutMs: Int): Socket {
         val socket = Socket()
         socket.tcpNoDelay = true
+        socket.keepAlive = true
         socket.connect(InetSocketAddress(proxyHost, proxyPort), timeoutMs)
         try {
             socket.soTimeout = timeoutMs
@@ -103,12 +131,28 @@ class Socks5Dialer(
                 else -> throw IOException("SOCKS5: неизвестный тип адреса в ответе")
             }
             input.readUnsignedShort()
-            socket.soTimeout = 0
+            socket.soTimeout = RELAY_IDLE_TIMEOUT_MS
             return socket
         } catch (e: Exception) {
             runCatching { socket.close() }
             throw if (e is IOException) e else IOException("SOCKS5: ${e.message}", e)
         }
+    }
+
+    private fun isRetryableConnectError(e: IOException): Boolean {
+        val msg = (e.message ?: "").lowercase()
+        // Protocol-level responses from SOCKS server are deterministic.
+        if (msg.startsWith("socks5:")) return false
+        return e is java.net.ConnectException ||
+            e is java.net.SocketTimeoutException ||
+            e is java.net.NoRouteToHostException ||
+            e is java.net.PortUnreachableException ||
+            msg.contains("connection refused") ||
+            msg.contains("failed to connect") ||
+            msg.contains("connect timed out") ||
+            msg.contains("econnrefused") ||
+            msg.contains("enetunreach") ||
+            msg.contains("ehostunreach")
     }
 
     private fun buildAddress(host: String): ByteArray {
@@ -188,8 +232,12 @@ private class ForwardServer(
         var upstream: Socket? = null
         try {
             client.tcpNoDelay = true
+            client.keepAlive = true
+            client.soTimeout = RELAY_IDLE_TIMEOUT_MS
             upstream = dialer.connect(host, port, CONNECT_TIMEOUT_MS)
             upstream.tcpNoDelay = true
+            upstream.keepAlive = true
+            if (upstream.soTimeout <= 0) upstream.soTimeout = RELAY_IDLE_TIMEOUT_MS
             val clientIn = client.getInputStream()
             val clientOut = client.getOutputStream()
             val upIn = upstream.getInputStream()
