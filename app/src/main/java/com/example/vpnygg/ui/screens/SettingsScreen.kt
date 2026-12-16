@@ -68,7 +68,7 @@ fun SettingsScreen(
                 SettingsLink("Маршруты и endpoints", Routes.ROUTES, Icons.Filled.Route, onNavigate)
                 SettingsLink("Диагностика и журнал", Routes.DIAGNOSTICS, Icons.Filled.BugReport, onNavigate)
                 SettingsLink(
-                    "Разрешения и энергопотребление",
+                    "Разрешения и доступ",
                     Routes.PERMISSIONS,
                     Icons.Filled.Settings,
                     onNavigate,

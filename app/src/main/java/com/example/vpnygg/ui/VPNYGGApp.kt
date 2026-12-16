@@ -189,6 +189,6 @@ private fun screenTitle(route: String?): String = when {
     route == Routes.ROUTES -> "Маршруты"
     route == Routes.PROXIES -> "Прокси"
     route == Routes.DIAGNOSTICS -> "Диагностика"
-    route == Routes.PERMISSIONS -> "Разрешения и энергопотребление"
+    route == Routes.PERMISSIONS -> "Разрешения и доступ"
     else -> "VPNYGG"
 }

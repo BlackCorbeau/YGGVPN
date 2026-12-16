@@ -41,13 +41,11 @@ fun PermissionsScreen(
 
     var notification by remember { mutableStateOf(PermissionGuide.notificationStatus(context)) }
     var vpn by remember { mutableStateOf(PermissionGuide.vpnStatus(context)) }
-    var battery by remember { mutableStateOf(PermissionGuide.batteryStatus(context)) }
     var backgroundData by remember { mutableStateOf(PermissionGuide.backgroundDataStatus(context)) }
 
     fun refresh() {
         notification = PermissionGuide.notificationStatus(context)
         vpn = PermissionGuide.vpnStatus(context)
-        battery = PermissionGuide.batteryStatus(context)
         backgroundData = PermissionGuide.backgroundDataStatus(context)
     }
 
@@ -75,8 +73,8 @@ fun PermissionsScreen(
             ) {
                 Text(
                     "Приложение работает как VPN и держит фоновый сеанс. Разрешения ниже " +
-                        "снижают риск обрыва совместного режима из-за экономии батареи, " +
-                        "закрытых уведомлений или системных ограничений фонового трафика.",
+                        "снижают риск обрыва совместного режима из-за закрытых уведомлений " +
+                        "или системных ограничений фонового трафика.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Text(
@@ -115,18 +113,9 @@ fun PermissionsScreen(
 
         item {
             SectionCard(
-                title = "Стабильность в фоне",
+                title = "Фоновый трафик",
                 subtitle = "Особенно важно для OEM-прошивок",
             ) {
-                PermissionRow(
-                    title = "Оптимизация батареи",
-                    status = battery,
-                    description = "Отключите оптимизацию для VPNYGG, чтобы система не замораживала Yggstack и пробросы.",
-                    primaryLabel = "Исключить",
-                    onPrimary = { open(PermissionGuide.batteryOptimizationIntent(context)) },
-                    secondaryLabel = "Список",
-                    onSecondary = { open(PermissionGuide.batteryOptimizationListIntent(context)) },
-                )
                 PermissionRow(
                     title = "Фоновый интернет",
                     status = backgroundData,
@@ -160,7 +149,7 @@ fun PermissionsScreen(
                     Text("Перейти к приложению")
                 }
                 Text(
-                    "Настройки можно вернуть в разделе «Настройки → Разрешения и энергопотребление».",
+                    "Настройки можно вернуть в разделе «Настройки → Разрешения и доступ».",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
