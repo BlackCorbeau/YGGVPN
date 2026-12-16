@@ -76,7 +76,11 @@ android {
 
             optimization {
                 enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
+                // Do not use R8's experimental packageScope here. With only
+                // androidx/kotlin/kotlinx optimized while this app's code is
+                // left out of scope, R8 can make optimized Kotlin classes
+                // package-private, and calls from the app fail at runtime with
+                // IllegalAccessError (for example in Application.isYggProcess).
             }
         }
     }

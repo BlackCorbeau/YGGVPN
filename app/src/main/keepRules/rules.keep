@@ -23,3 +23,12 @@
 -keep class go.** { *; }
 -keep class link.yggdrasil.yggstack.mobile.** { *; }
 -keepclassmembers class link.yggdrasil.yggstack.mobile.** { *; }
+
+# --- SnakeYAML ----------------------------------------------------------
+# SnakeYAML references desktop java.beans classes from code paths that are
+# unreachable on Android. Suppress R8's missing-class errors for them.
+-dontwarn java.beans.BeanInfo
+-dontwarn java.beans.FeatureDescriptor
+-dontwarn java.beans.IntrospectionException
+-dontwarn java.beans.Introspector
+-dontwarn java.beans.PropertyDescriptor
