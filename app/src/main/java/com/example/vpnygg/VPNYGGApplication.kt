@@ -51,6 +51,48 @@ class VPNYGGApplication : Application() {
      */
     private var vpnConsentLauncher: ((Intent) -> Unit)? = null
     private var vpnConsentCallback: ((Boolean) -> Unit)? = null
+    private var notificationPermissionLauncher: ((String) -> Unit)? = null
+    private var notificationPermissionCallback: ((Boolean) -> Unit)? = null
+
+    fun registerNotificationPermissionLauncher(launcher: ((String) -> Unit)?) {
+        notificationPermissionLauncher = launcher
+    }
+
+    /**
+     * Requests POST_NOTIFICATIONS through the currently resumed Activity.
+     * Below Android 13 the permission is implicit and the callback is immediate.
+     */
+    fun requestNotificationPermission(context: Context, onResult: (Boolean) -> Unit) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            onResult(true)
+            return
+        }
+        val granted = android.content.pm.PackageManager.PERMISSION_GRANTED ==
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                context,
+                android.Manifest.permission.POST_NOTIFICATIONS,
+            )
+        if (granted) {
+            onResult(true)
+            return
+        }
+        val launcher = notificationPermissionLauncher
+        if (launcher == null) {
+            onResult(false)
+            return
+        }
+        notificationPermissionCallback = onResult
+        runCatching { launcher(android.Manifest.permission.POST_NOTIFICATIONS) }.onFailure {
+            notificationPermissionCallback = null
+            onResult(false)
+        }
+    }
+
+    fun onNotificationPermissionResult(granted: Boolean) {
+        val callback = notificationPermissionCallback
+        notificationPermissionCallback = null
+        callback?.invoke(granted)
+    }
 
     fun registerVpnConsentLauncher(launcher: ((Intent) -> Unit)?) {
         // Keep a pending consent callback across activity recreation: the

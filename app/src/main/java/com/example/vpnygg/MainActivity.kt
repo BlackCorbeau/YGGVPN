@@ -1,22 +1,20 @@
 package com.example.vpnygg
 
-import android.Manifest
 import android.app.Activity
-import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.ContextCompat
 import com.example.vpnygg.ui.VPNYGGApp
 import com.example.vpnygg.ui.theme.VPNYGGTheme
 
 class MainActivity : ComponentActivity() {
     private val notificationPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
-    ) { /* The foreground service remains functional without the banner. */ }
+    ) { granted ->
+        (application as VPNYGGApplication).onNotificationPermissionResult(granted)
+    }
 
     private val vpnConsent = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -31,12 +29,11 @@ class MainActivity : ComponentActivity() {
         (application as VPNYGGApplication).registerVpnConsentLauncher { intent ->
             vpnConsent.launch(intent)
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        (application as VPNYGGApplication).registerNotificationPermissionLauncher { permission ->
+            notificationPermission.launch(permission)
         }
+        // Permission prompts are driven by the first-run setup screen so the
+        // user sees the explanation before the system dialog.
         setContent {
             VPNYGGTheme {
                 VPNYGGApp()
@@ -46,6 +43,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         (application as VPNYGGApplication).registerVpnConsentLauncher(null)
+        (application as VPNYGGApplication).registerNotificationPermissionLauncher(null)
         super.onDestroy()
     }
 }

@@ -35,6 +35,7 @@ import androidx.navigation.compose.rememberNavController
 import com.example.vpnygg.data.AppMode
 import com.example.vpnygg.ui.screens.DiagnosticsScreen
 import com.example.vpnygg.ui.screens.ModeScreen
+import com.example.vpnygg.ui.screens.PermissionsScreen
 import com.example.vpnygg.ui.screens.ProfileDetailScreen
 import com.example.vpnygg.ui.screens.ProfilesScreen
 import com.example.vpnygg.ui.screens.ProxiesScreen
@@ -60,11 +61,24 @@ fun VPNYGGApp(viewModel: AppViewModel = viewModel()) {
     val snackbarHostState = remember { SnackbarHostState() }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
-    val isSecondary = currentRoute in setOf(Routes.PROFILES, Routes.ROUTES, Routes.DIAGNOSTICS, Routes.YGG_PEERS, Routes.PROXIES) ||
-        currentRoute?.startsWith("profile/") == true
+    val isSecondary = currentRoute in setOf(
+        Routes.PROFILES,
+        Routes.ROUTES,
+        Routes.DIAGNOSTICS,
+        Routes.YGG_PEERS,
+        Routes.PROXIES,
+        Routes.PERMISSIONS,
+    ) || currentRoute?.startsWith("profile/") == true
 
     LaunchedEffect(viewModel) {
         viewModel.messages.collect { message -> snackbarHostState.showSnackbar(message) }
+    }
+
+    // First install: open the access checklist before the mode screens.
+    LaunchedEffect(viewModel) {
+        if (!viewModel.state.value.settings.onboardingComplete) {
+            navController.navigate(Routes.PERMISSIONS) { launchSingleTop = true }
+        }
     }
 
     Scaffold(
@@ -136,6 +150,17 @@ fun VPNYGGApp(viewModel: AppViewModel = viewModel()) {
             composable(Routes.DIAGNOSTICS) {
                 DiagnosticsScreen(viewModel = viewModel, state = state, busy = busy)
             }
+            composable(Routes.PERMISSIONS) {
+                PermissionsScreen(
+                    viewModel = viewModel,
+                    onDone = {
+                        navController.navigate(Routes.CLASH) {
+                            popUpTo(Routes.PERMISSIONS) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    },
+                )
+            }
         }
     }
 }
@@ -164,5 +189,6 @@ private fun screenTitle(route: String?): String = when {
     route == Routes.ROUTES -> "Маршруты"
     route == Routes.PROXIES -> "Прокси"
     route == Routes.DIAGNOSTICS -> "Диагностика"
+    route == Routes.PERMISSIONS -> "Разрешения и энергопотребление"
     else -> "VPNYGG"
 }

@@ -907,6 +907,33 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun reportMessage(message: String) = emit(message)
+
+    fun requestNotificationPermission() {
+        app.requestNotificationPermission(app) { granted ->
+            emit(
+                if (granted) {
+                    "Разрешение на уведомления получено"
+                } else {
+                    "Уведомления не разрешены — включите их в настройках приложения"
+                },
+            )
+        }
+    }
+
+    fun requestVpnPermission() {
+        app.requestVpnConsent(app) { granted ->
+            emit(if (granted) "VPN-разрешение получено" else "VPN-разрешение не получено")
+        }
+    }
+
+    fun completeOnboarding(onDone: () -> Unit) {
+        launchOp {
+            repository.mutate { it.copy(settings = it.settings.copy(onboardingComplete = true)) }
+            onDone()
+        }
+    }
+
     fun wipeAll() {
         launchOp {
             runCatching { app.orchestrator.stop() }

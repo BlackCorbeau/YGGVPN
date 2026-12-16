@@ -12,6 +12,7 @@ object Routes {
     const val ROUTES = "routes"
     const val DIAGNOSTICS = "diagnostics"
     const val PROXIES = "proxies"
+    const val PERMISSIONS = "permissions"
     const val PROFILE_DETAIL = "profile/{profileId}"
 
     fun profileDetail(profileId: String): String = "profile/$profileId"

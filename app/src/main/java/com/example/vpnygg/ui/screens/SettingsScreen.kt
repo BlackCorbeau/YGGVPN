@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Route
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -66,6 +67,12 @@ fun SettingsScreen(
                 SettingsLink("Yggdrasil: пиры и ключ", Routes.YGG_PEERS, Icons.Filled.Key, onNavigate)
                 SettingsLink("Маршруты и endpoints", Routes.ROUTES, Icons.Filled.Route, onNavigate)
                 SettingsLink("Диагностика и журнал", Routes.DIAGNOSTICS, Icons.Filled.BugReport, onNavigate)
+                SettingsLink(
+                    "Разрешения и энергопотребление",
+                    Routes.PERMISSIONS,
+                    Icons.Filled.Settings,
+                    onNavigate,
+                )
             }
         }
 
