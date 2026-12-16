@@ -831,29 +831,67 @@ class RuntimeOrchestrator(
     private fun isPortFree(port: Int): Boolean = PortAllocator.findFreePort(port) == port
 
     fun onNetworkChanged() {
-        val runtime = repository.current().runtime
+        val state = repository.current()
+        val runtime = state.runtime
         if (runtime.startedAt == 0L) return
         scope.launch {
             if (runtime.mode == AppMode.CLASH) return@launch
-            repository.mutate { s ->
-                s.copy(
-                    runtime = s.runtime.copy(
-                        yggState = if (bridge.isRunning()) ComponentState.RUNNING else ComponentState.RECONNECTING,
-                    ),
-                )
-            }
-            if (!bridge.isRunning()) {
+            val autoReconnect = state.settings.autoReconnect
+            val bridgeRunning = bridge.isRunning()
+
+            if (!bridgeRunning) {
                 repository.log(
                     LogComponent.YGGSTACK,
                     LogLevel.WARN,
                     "Смена сети: Yggstack недоступен, требуется повторное подключение",
                 )
+                if (autoReconnect) {
+                    restartBridge("Смена сети: перезапуск Yggstack")
+                } else {
+                    updateRuntime { it.copy(yggState = ComponentState.RECONNECTING) }
+                }
+                return@launch
+            }
+
+            repository.log(
+                LogComponent.YGGSTACK,
+                LogLevel.INFO,
+                "Смена сети: проверка Yggstack" + if (autoReconnect) ", выполняется переподключение" else "",
+            )
+            if (autoReconnect) {
+                // Peers/routes may be stale after network switch; restart bridge while
+                // keeping local forwards and Mihomo/TUN intact.
+                restartBridge("Смена сети: переподключение Yggstack")
             } else {
-                repository.log(
-                    LogComponent.YGGSTACK,
-                    LogLevel.INFO,
-                    "Смена сети: соединение Yggstack сохранено",
-                )
+                updateRuntime { it.copy(yggState = ComponentState.RUNNING, yggError = "") }
+            }
+        }
+    }
+
+    private suspend fun restartBridge(reason: String) {
+        // Serialize with start/stop to avoid racing with session teardown/start.
+        mutex.withLock {
+            val state = repository.current()
+            val runtime = state.runtime
+            if (runtime.startedAt == 0L || runtime.mode == AppMode.CLASH) return
+            if (_busy.value) return
+            _busy.value = true
+            try {
+                updateRuntime { it.copy(yggState = ComponentState.RECONNECTING, yggError = "") }
+                repository.log(LogComponent.YGGSTACK, LogLevel.INFO, reason)
+                runCatching { bridge.stop() }
+
+                val started = startBridge(state.yggConfig)
+                if (started.isFailure) {
+                    val message = started.exceptionOrNull()?.message ?: "Не удалось перезапустить Yggstack"
+                    updateRuntime { it.copy(yggState = ComponentState.ERROR, yggError = message) }
+                    repository.log(LogComponent.YGGSTACK, LogLevel.ERROR, message)
+                    return
+                }
+                updateRuntime { it.copy(yggState = ComponentState.RUNNING, yggError = "") }
+                repository.log(LogComponent.YGGSTACK, LogLevel.SUCCESS, "Yggstack переподключён")
+            } finally {
+                _busy.value = false
             }
         }
     }

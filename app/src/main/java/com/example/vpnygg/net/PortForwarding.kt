@@ -141,9 +141,8 @@ class Socks5Dialer(
 
     private fun isRetryableConnectError(e: IOException): Boolean {
         val msg = (e.message ?: "").lowercase()
-        // Protocol-level responses from SOCKS server are deterministic.
-        if (msg.startsWith("socks5:")) return false
-        return e is java.net.ConnectException ||
+        // Retry transient local/proxy transport failures.
+        if (e is java.net.ConnectException ||
             e is java.net.SocketTimeoutException ||
             e is java.net.NoRouteToHostException ||
             e is java.net.PortUnreachableException ||
@@ -153,6 +152,18 @@ class Socks5Dialer(
             msg.contains("econnrefused") ||
             msg.contains("enetunreach") ||
             msg.contains("ehostunreach")
+        ) return true
+
+        // Some SOCKS5 replies are transient at overlay level (route flap / peer
+        // reconnect / temporary remote reachability issue). Retry these once.
+        if (msg.startsWith("socks5:")) {
+            return msg.contains("хост недоступен") ||
+                msg.contains("сеть недоступна") ||
+                msg.contains("истекло время ожидания") ||
+                msg.contains("общий сбой прокси") ||
+                msg.contains("connection refused") // rare textual variant
+        }
+        return false
     }
 
     private fun buildAddress(host: String): ByteArray {
