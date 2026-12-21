@@ -13,6 +13,7 @@ import com.example.vpnygg.yggproc.YggBinderProtocol.CMD_GET_AVAILABILITY_ERROR
 import com.example.vpnygg.yggproc.YggBinderProtocol.CMD_GET_PEERS
 import com.example.vpnygg.yggproc.YggBinderProtocol.CMD_IS_RUNNING
 import com.example.vpnygg.yggproc.YggBinderProtocol.CMD_PROTECT
+import com.example.vpnygg.yggproc.YggBinderProtocol.CMD_RETRY_PEERS
 import com.example.vpnygg.yggproc.YggBinderProtocol.CMD_SET_PROTECTOR
 import com.example.vpnygg.yggproc.YggBinderProtocol.CMD_START
 import com.example.vpnygg.yggproc.YggBinderProtocol.CMD_STOP
@@ -115,6 +116,13 @@ class YggProcessService : Service() {
                     data.enforceInterface(SERVICE_DESCRIPTOR)
                     reply?.writeNoException()
                     reply?.writeString(bridge.availabilityError)
+                    return true
+                }
+
+                CMD_RETRY_PEERS -> {
+                    data.enforceInterface(SERVICE_DESCRIPTOR)
+                    reply?.writeNoException()
+                    reply?.writeInt(if (bridge.retryPeersNow()) 1 else 0)
                     return true
                 }
             }

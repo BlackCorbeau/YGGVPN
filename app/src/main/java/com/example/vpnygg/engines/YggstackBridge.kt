@@ -78,6 +78,22 @@ class YggstackBridge {
             .getOrDefault("[]")
     }
 
+    /**
+     * Yggdrasil keeps an exponentially growing backoff between peer dials.
+     * After a network switch that can leave the overlay without peers for
+     * minutes even though the native engine is technically "running".
+     * The bundled core exposes retryPeersNow(); call it to reset that backoff
+     * immediately instead of waiting for the internal timer.
+     */
+    @Synchronized
+    fun retryPeersNow(): Boolean {
+        val engine = instance ?: return false
+        return runCatching {
+            engine.javaClass.getMethod("retryPeersNow").invoke(engine)
+            true
+        }.getOrDefault(false)
+    }
+
     fun start(config: YggConfig, privateKeyHex: String): Result<YggstackInfo> {
         val nativeConfig = runCatching { YggNativeConfig.build(config, privateKeyHex) }
             .getOrElse { return Result.failure(IllegalStateException(it.message, it)) }

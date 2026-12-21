@@ -13,6 +13,7 @@ import com.example.vpnygg.yggproc.YggBinderProtocol.CMD_CLEAR_PROTECTOR
 import com.example.vpnygg.yggproc.YggBinderProtocol.CMD_GET_PEERS
 import com.example.vpnygg.yggproc.YggBinderProtocol.CMD_IS_RUNNING
 import com.example.vpnygg.yggproc.YggBinderProtocol.CMD_PROTECT
+import com.example.vpnygg.yggproc.YggBinderProtocol.CMD_RETRY_PEERS
 import com.example.vpnygg.yggproc.YggBinderProtocol.CMD_SET_PROTECTOR
 import com.example.vpnygg.yggproc.YggBinderProtocol.CMD_START
 import com.example.vpnygg.yggproc.YggBinderProtocol.CMD_STOP
@@ -209,6 +210,14 @@ class YggstackClient(context: Context) {
         return runCatching {
             transact(remote, CMD_GET_PEERS, read = { readString().orEmpty() })
         }.getOrDefault("[]")
+    }
+
+    /** Forces an immediate peer redial in the native core (resets its backoff). */
+    fun retryPeersNow(): Boolean {
+        val remote = synchronized(lock) { serviceBinder } ?: return false
+        return runCatching {
+            transact(remote, CMD_RETRY_PEERS, read = { readInt() != 0 })
+        }.getOrDefault(false)
     }
 
     private fun ensureBound(timeoutMs: Long): IBinder? {

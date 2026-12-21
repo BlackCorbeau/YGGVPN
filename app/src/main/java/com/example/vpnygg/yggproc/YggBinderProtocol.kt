@@ -24,6 +24,7 @@ internal object YggBinderProtocol {
     const val CMD_SET_PROTECTOR = IBinder.FIRST_CALL_TRANSACTION + 4
     const val CMD_CLEAR_PROTECTOR = IBinder.FIRST_CALL_TRANSACTION + 5
     const val CMD_GET_AVAILABILITY_ERROR = IBinder.FIRST_CALL_TRANSACTION + 6
+    const val CMD_RETRY_PEERS = IBinder.FIRST_CALL_TRANSACTION + 7
 
     // Protector callback command (separate binder, separate descriptor).
     const val CMD_PROTECT = IBinder.FIRST_CALL_TRANSACTION

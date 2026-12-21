@@ -25,6 +25,13 @@
 -keepclassmembers class link.yggdrasil.yggstack.mobile.** { *; }
 
 # --- SnakeYAML ----------------------------------------------------------
+# TypeDescription's static initializer calls
+# TypeDescription.class.getPackage().getName(). R8 repackages classes into the
+# default package, where getPackage() returns null and every YAML parse dies
+# with ExceptionInInitializerError (subscription import fails). Keep SnakeYAML
+# in its original package and names.
+-keep class org.yaml.snakeyaml.** { *; }
+
 # SnakeYAML references desktop java.beans classes from code paths that are
 # unreachable on Android. Suppress R8's missing-class errors for them.
 -dontwarn java.beans.BeanInfo

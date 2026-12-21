@@ -38,6 +38,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -57,6 +58,10 @@ class RuntimeOrchestrator(
     private val mutex = Mutex()
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy.asStateFlow()
+
+    // Bounded retries for a failed recovery after a network handover.
+    // Accessed only while holding `mutex`.
+    private var recoveryAttempts = 0
 
     suspend fun ensureIdentity(): Result<Unit> = withContext(Dispatchers.IO) {
         try {
@@ -164,6 +169,7 @@ class RuntimeOrchestrator(
         protect: (Int) -> Boolean = { true },
     ): Result<Unit> = mutex.withLock {
         _busy.value = true
+        recoveryAttempts = 0
         try {
             val state = repository.current()
             // A repeated start (or a mode switch) must never leave stale
@@ -623,6 +629,7 @@ class RuntimeOrchestrator(
 
     suspend fun stop(): Result<Unit> = mutex.withLock {
         _busy.value = true
+        recoveryAttempts = 0
         try {
             repository.log(LogComponent.APP, LogLevel.INFO, "Остановка компонентов")
             // Reverse order: Mihomo -> forwards -> Yggstack.
@@ -831,40 +838,67 @@ class RuntimeOrchestrator(
     private fun isPortFree(port: Int): Boolean = PortAllocator.findFreePort(port) == port
 
     fun onNetworkChanged() {
-        val state = repository.current()
-        val runtime = state.runtime
-        if (runtime.startedAt == 0L) return
+        val runtime = repository.current().runtime
+        if (runtime.startedAt == 0L || runtime.mode == AppMode.CLASH) return
         scope.launch {
-            if (runtime.mode == AppMode.CLASH) return@launch
-            val autoReconnect = state.settings.autoReconnect
-            val bridgeRunning = bridge.isRunning()
+            recoverAfterNetworkChange()
+        }
+    }
 
-            if (!bridgeRunning) {
-                repository.log(
-                    LogComponent.YGGSTACK,
-                    LogLevel.WARN,
-                    "Смена сети: Yggstack недоступен, требуется повторное подключение",
-                )
-                if (autoReconnect) {
-                    restartBridge("Смена сети: перезапуск Yggstack")
-                } else {
-                    updateRuntime { it.copy(yggState = ComponentState.RECONNECTING) }
-                }
-                return@launch
-            }
-
+    /**
+     * Recovers the combined session after a Wi-Fi/cellular handover.
+     *
+     * Restarting the whole native engine on every radio event used to be both
+     * slow and counterproductive: Yggdrasil then starts a fresh exponential
+     * peer backoff, which is exactly the 5-10 minute gap without VPN. If the
+     * engine is still alive we only reset that backoff via retryPeersNow();
+     * local forwards and Mihomo/TUN keep working, so traffic resumes at once.
+     */
+    private suspend fun recoverAfterNetworkChange() {
+        val state = repository.current()
+        if (state.runtime.startedAt == 0L || state.runtime.mode == AppMode.CLASH) return
+        if (!state.settings.autoReconnect) {
             repository.log(
                 LogComponent.YGGSTACK,
-                LogLevel.INFO,
-                "Смена сети: проверка Yggstack" + if (autoReconnect) ", выполняется переподключение" else "",
+                LogLevel.WARN,
+                "Смена сети: автореконнект отключён, восстановление пропущено",
             )
-            if (autoReconnect) {
-                // Peers/routes may be stale after network switch; restart bridge while
-                // keeping local forwards and Mihomo/TUN intact.
-                restartBridge("Смена сети: переподключение Yggstack")
-            } else {
-                updateRuntime { it.copy(yggState = ComponentState.RUNNING, yggError = "") }
-            }
+            return
+        }
+        if (!bridge.isRunning()) {
+            repository.log(
+                LogComponent.YGGSTACK,
+                LogLevel.WARN,
+                "Смена сети: Yggstack недоступен, перезапуск",
+            )
+            restartBridge("Смена сети: перезапуск Yggstack")
+            return
+        }
+
+        repository.log(
+            LogComponent.YGGSTACK,
+            LogLevel.INFO,
+            "Смена сети: сброс backoff пиров Yggdrasil",
+        )
+        var requested = false
+        repeat(3) { attempt ->
+            if (bridge.retryPeersNow()) requested = true
+            if (attempt < 2) delay(1_500)
+        }
+        updateRuntime { it.copy(yggState = ComponentState.RUNNING, yggError = "") }
+        if (requested) {
+            repository.log(
+                LogComponent.YGGSTACK,
+                LogLevel.SUCCESS,
+                "Смена сети: пиры Yggdrasil переподключены",
+            )
+        } else {
+            repository.log(
+                LogComponent.YGGSTACK,
+                LogLevel.WARN,
+                "Смена сети: не удалось опросить пиры, перезапуск Yggstack",
+            )
+            restartBridge("Смена сети: перезапуск Yggstack")
         }
     }
 
@@ -886,8 +920,34 @@ class RuntimeOrchestrator(
                     val message = started.exceptionOrNull()?.message ?: "Не удалось перезапустить Yggstack"
                     updateRuntime { it.copy(yggState = ComponentState.ERROR, yggError = message) }
                     repository.log(LogComponent.YGGSTACK, LogLevel.ERROR, message)
+                    // One network event is not enough during a long handover.
+                    // Retry a few times while the session is active instead of
+                    // leaving the user without VPN until they toggle it manually.
+                    if (recoveryAttempts < 3) {
+                        recoveryAttempts++
+                        val delayMs = 3_000L * recoveryAttempts
+                        scope.launch {
+                            delay(delayMs)
+                            val current = repository.current().runtime
+                            if (current.startedAt != 0L && current.mode != AppMode.CLASH) {
+                                restartBridge("$reason: повторная попытка")
+                            }
+                        }
+                    } else {
+                        repository.log(
+                            LogComponent.YGGSTACK,
+                            LogLevel.ERROR,
+                            "Смена сети: повторные попытки исчерпаны, остановите и включите сеанс вручную",
+                        )
+                    }
                     return
                 }
+                // A fresh native engine also has a backoff; kick it immediately.
+                repeat(2) {
+                    bridge.retryPeersNow()
+                    delay(1_000)
+                }
+                recoveryAttempts = 0
                 updateRuntime { it.copy(yggState = ComponentState.RUNNING, yggError = "") }
                 repository.log(LogComponent.YGGSTACK, LogLevel.SUCCESS, "Yggstack переподключён")
             } finally {
